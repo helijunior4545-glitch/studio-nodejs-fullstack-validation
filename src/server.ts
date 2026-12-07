@@ -133,7 +133,7 @@ app.post("/api/tasks",session,async(req,res)=>{
   } catch(error) { await client.query("ROLLBACK").catch(()=>undefined);throw error; }
   finally { client.release(); }
 });
-function validId(value: string) { return /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value)<=9223372036854775807n; }
+function validId(value: unknown): value is string { return typeof value === "string" && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value)<=9223372036854775807n; }
 app.patch("/api/tasks/:id",session,async(req,res)=>{
   const parsed=statusSchema.safeParse(req.body);
   if (!parsed.success || !validId(req.params.id)) { res.status(400).json({error:"Invalid task update"});return; }
