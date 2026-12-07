@@ -1,0 +1,9 @@
+*
+!package.json
+!tsconfig.server.json
+!tsconfig.client.json
+!index.html
+!src/
+!src/**
+!web/
+!web/**

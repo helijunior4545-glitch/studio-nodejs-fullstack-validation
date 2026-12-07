@@ -1,0 +1,31 @@
+{
+  "name": "studio-nodejs-fullstack-validation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.server.json && tsc -p tsconfig.client.json && vite build --outDir dist/web",
+    "start": "node dist/server/server.js",
+    "test:integration": "node --test tests/http.test.mjs"
+  },
+  "dependencies": {
+    "express": "5.1.0",
+    "pg": "8.16.3",
+    "zod": "3.25.76",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "express-rate-limit": "7.5.0"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3",
+    "vite": "7.2.2",
+    "@types/node": "22.15.3",
+    "@types/express": "5.0.3",
+    "@types/pg": "8.15.5",
+    "@types/react": "19.1.8",
+    "@types/react-dom": "19.1.6"
+  }
+}

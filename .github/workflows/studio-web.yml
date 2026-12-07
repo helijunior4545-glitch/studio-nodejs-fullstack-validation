@@ -1,0 +1,74 @@
+name: Studio OCI web
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  packages: write
+  statuses: write
+jobs:
+  build-test-publish:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: taskdesk
+          POSTGRES_PASSWORD: disposable-ci-password
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build and inspect image
+        env:
+          EXPECT_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}-studio-web"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker build --pull -t "$IMAGE:$GITHUB_SHA" .
+          test "$(docker image inspect --format '{{.Architecture}}' "$IMAGE:$GITHUB_SHA")" = "$EXPECT_ARCH"
+          test "$(docker image inspect --format '{{.Config.User}}' "$IMAGE:$GITHUB_SHA")" = 10001:10001
+          test "$(docker image inspect --format '{{len .Config.OnBuild}}' "$IMAGE:$GITHUB_SHA")" = 0
+          test "$(docker image inspect --format '{{len .Config.Volumes}}' "$IMAGE:$GITHUB_SHA")" = 0
+      - name: Verify read-only container and database persistence
+        env:
+          DATABASE_URL: postgresql://postgres:disposable-ci-password@127.0.0.1:5432/taskdesk
+        run: |
+          set -euo pipefail
+          start() {
+            docker run -d --name taskdesk-ci --network host --read-only --tmpfs /tmp:rw,noexec,nosuid,size=67108864 --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 -e DATABASE_URL "$IMAGE:$GITHUB_SHA"
+            curl --retry 25 --retry-connrefused --retry-all-errors --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:8000/health/ready
+          }
+          trap 'docker logs taskdesk-ci 2>/dev/null || true; docker rm -f taskdesk-ci >/dev/null 2>&1 || true; rm -f /tmp/studio-node-evidence.json' EXIT
+          start
+          npm run test:integration
+          docker rm -f taskdesk-ci
+          start
+          TEST_PHASE=restart npm run test:integration
+      - name: Publish tested ARM64 digest and commit status
+        if: matrix.arch == 'arm64'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+          DIGEST="$(docker image inspect "$IMAGE:$GITHUB_SHA" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "$IMAGE@sha256:" | head -n1)"
+          [[ "$DIGEST" =~ @sha256:[a-f0-9]{64}$ ]]
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=success -f context=lojasnova/studio-web -f target_url="https://$DIGEST" -f description="Verified ARM64 OCI runtime"
